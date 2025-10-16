@@ -327,37 +327,54 @@
 
 import React, { useState, useEffect } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { clearMessage } from "./AuthSlice"; // <-- import clearMessage
-//import Toast from "./Toast"; 
-import { useNavigate } from "react-router-dom";              // <-- use your Toast component
-import { toast, ToastContainer } from 'react-toastify'; // <-- import Toastify
-import 'react-toastify/dist/ReactToastify.css'; // <-- CSS for Toastify
+import { clearMessage, restoreAuth, logout } from "./AuthSlice";
+import { useNavigate } from "react-router-dom";
+import { toast, ToastContainer } from 'react-toastify';
+import { FaSearch, FaFilter, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
+import 'react-toastify/dist/ReactToastify.css';
 
 const EventsList = () => {
   const [events, setEvents] = useState([]);
-  const [toastMsg, setToastMsg] = useState(""); // ⬅️ for toast
+  const [academicEvents, setAcademicEvents] = useState([]);
+  const [nonAcademicEvents, setNonAcademicEvents] = useState([]);
+  const [currentEventType, setCurrentEventType] = useState('academic');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [currentPage, setCurrentPage] = useState(0);
+  const [registeredEvents, setRegisteredEvents] = useState([]);
+  
   const userEmail = useSelector((state) => state.email.userEmail);
-  const loginMessage = useSelector((state) => state.auth.message); // ⬅️ from Redux
+  const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
+  const authUserEmail = useSelector((state) => state.auth.userEmail);
+  const loginMessage = useSelector((state) => state.auth.message);
   const dispatch = useDispatch();
   const navigate = useNavigate(); 
 
+  // ✅ Restore authentication state on component mount
   useEffect(() => {
-    if (!userEmail) {
-      toast.error("Please log in to access the events list."); // <-- show error toast
-      // Redirect to login if not logged in
+    dispatch(restoreAuth());
+  }, [dispatch]);
+
+  useEffect(() => {
+    // Check authentication using both Redux state and localStorage fallback
+    const authData = localStorage.getItem('auth');
+    const isLoggedIn = isAuthenticated || (authData && JSON.parse(authData).isAuthenticated);
+    const currentUserEmail = authUserEmail || (authData && JSON.parse(authData).userEmail);
+
+    if (!isLoggedIn || !currentUserEmail) {
+      toast.error("Please log in to access the events list.");
       navigate("/authPage");
-      //  // Delay navigation after toast
-      //  setTimeout(() => {
-      //   navigate("/authPage");
-      // }, 1500);  // Wait for 1.5 seconds before redirecting
-    } 
+      return;
     }
-  , [userEmail, navigate]);
+
+    // If user is authenticated but Redux state is not updated, restore it
+    if (!isAuthenticated && authData) {
+      dispatch(restoreAuth());
+    }
+  }, [isAuthenticated, authUserEmail, navigate, dispatch]);
 
   useEffect(() => {
     if (loginMessage) {
-      setToastMsg(loginMessage);          // Show the toast
-      dispatch(clearMessage());           // Clear message from Redux after showing
+      dispatch(clearMessage());
     }
   }, [loginMessage, dispatch]);
 
@@ -368,6 +385,23 @@ const EventsList = () => {
         const data = await response.json();
         if (data.events) {
           setEvents(data.events);
+          
+          // Separate events into academic and non-academic
+          const academic = data.events.filter(event => 
+            event.category === 'academic' || 
+            event.title.toLowerCase().includes('gate') ||
+            event.title.toLowerCase().includes('hackathon') ||
+            event.title.toLowerCase().includes('academic')
+          );
+          const nonAcademic = data.events.filter(event => 
+            event.category === 'non-academic' || 
+            !event.title.toLowerCase().includes('gate') &&
+            !event.title.toLowerCase().includes('hackathon') &&
+            !event.title.toLowerCase().includes('academic')
+          );
+          
+          setAcademicEvents(academic);
+          setNonAcademicEvents(nonAcademic);
         }
       } catch (error) {
         console.error("Error fetching events:", error);
@@ -377,67 +411,210 @@ const EventsList = () => {
     fetchEvents();
   }, []);
 
+  // Sample data for demonstration (remove when backend is ready)
+  useEffect(() => {
+    const sampleAcademicEvents = [
+      {
+        id: 1,
+        title: "Gate Strategies 2026",
+        date: "28/05/2025",
+        time: "11:57 PM",
+        venue: "SAC Auditorium",
+        category: "gate",
+        sessionLink: "Not yet added",
+        registered: true
+      },
+      {
+        id: 2,
+        title: "Hackathon",
+        date: "30/05/2025",
+        time: "9:00 AM",
+        venue: "SAC",
+        category: "24/7 Hackathon",
+        sessionLink: "Not yet added",
+        registered: true
+      }
+    ];
+    
+    if (academicEvents.length === 0) {
+      setAcademicEvents(sampleAcademicEvents);
+    }
+  }, [academicEvents.length]);
+
   const handleRegister = async (eventTitle) => {
-    if (!userEmail) {
-      alert("Please log in to register for events.");
+    const currentUser = userEmail || authUserEmail;
+    if (!currentUser) {
+      toast.error("Please log in to register for events.");
       return;
     }
+
+    // Immediately add to registered events for instant UI update
+    setRegisteredEvents([...registeredEvents, eventTitle]);
 
     try {
       const response = await fetch("http://localhost:5000/registerForEvent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userEmail, eventTitle }),
+        body: JSON.stringify({ userEmail: currentUser, eventTitle }),
       });
 
       const data = await response.json();
-      alert(data.message);
+      toast.success(data.message);
     } catch (error) {
       console.error("Error registering for event:", error);
-      alert("Registration failed.");
+      toast.error("Registration failed.");
+      
+      // Remove from registered events if registration failed
+      setRegisteredEvents(registeredEvents.filter(event => event !== eventTitle));
     }
   };
 
+  const filteredEvents = currentEventType === 'academic' ? academicEvents : nonAcademicEvents;
+  const filteredBySearch = filteredEvents.filter(event =>
+    event.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    event.venue.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const eventsPerPage = 2;
+  const totalPages = Math.ceil(filteredBySearch.length / eventsPerPage);
+  const startIndex = currentPage * eventsPerPage;
+  const displayedEvents = filteredBySearch.slice(startIndex, startIndex + eventsPerPage);
+
+  const nextPage = () => {
+    setCurrentPage((prev) => (prev + 1) % totalPages);
+  };
+
+  const prevPage = () => {
+    setCurrentPage((prev) => (prev - 1 + totalPages) % totalPages);
+  };
+
   return (
-    <div className="events-container">
-      <div className="admin-header">
-        <h1 className="admin-heading">Upcoming Events</h1>
-        <button
-          type="button"
-          className="back-button"
-          onClick={() => navigate("/")}
-        >
-          ⬅ Back
-        </button>
-      </div>
-      {userEmail && <p>Logged in as: <strong>{userEmail}</strong></p>}
+    <div className="events-dashboard">
+      {/* Background Image */}
+      <div 
+        className="events-background"
+        style={{
+          backgroundImage: `url('/background_audit.png')`
+        }}
+      ></div>
       
-      <div className="events-list">
-        {events.map((event) => {
-          const isFull = event.current_registrations >= event.Max_registrations;
-
-          return (
-            <div key={event.id} className="event-item">
-              <h3>{event.title}</h3>
-              <p><strong>Date:</strong> {event.date}</p>
-              <p><strong>Time:</strong> {event.time}</p>
-              <p><strong>Location:</strong> {event.venue}</p>
-              <p>{event.description}</p>
-              <p><strong>Registered:</strong> {event.current_registrations} / {event.Max_registrations}</p>
-              <button
-                onClick={() => handleRegister(event.title)}
-                disabled={isFull}
-                style={{ backgroundColor: isFull ? "#aaa" : "#4CAF50", cursor: isFull ? "not-allowed" : "pointer" }}
-              >
-                {isFull ? "Event Full" : "Register Now"}
-              </button>
+      {/* Main Content */}
+      <div className="events-content">
+        {/* Header Section */}
+        <div className="events-header">
+          <div className="events-title-section">
+            <h1 className="events-main-title">Upcoming Events</h1>
+            <p className="user-info">Logged in as: <strong>{userEmail || authUserEmail}</strong></p>
+          </div>
+          
+          {/* Search and Filter */}
+          <div className="search-filter-section">
+            <div className="search-bar">
+              <FaSearch className="search-icon" />
+              <input
+                type="text"
+                placeholder="Search for Events..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="search-input"
+              />
             </div>
-          );
-        })}
+            <button className="filter-button">
+              <FaFilter className="filter-icon" />
+              Filter
+            </button>
+          </div>
+        </div>
+
+        {/* Event Type Navigation */}
+        <div className="event-type-nav">
+          <button
+            className={`event-type-btn ${currentEventType === 'academic' ? 'active' : ''}`}
+            onClick={() => setCurrentEventType('academic')}
+          >
+            Academic Events
+          </button>
+          <button
+            className={`event-type-btn ${currentEventType === 'non-academic' ? 'active' : ''}`}
+            onClick={() => setCurrentEventType('non-academic')}
+          >
+            Non-Academic Events
+          </button>
+        </div>
+
+        {/* Current Event Type Title */}
+        <h2 className="current-event-type">
+          {currentEventType === 'academic' ? 'ACADEMIC EVENTS' : 'NON-ACADEMIC EVENTS'}
+        </h2>
+
+        {/* Events Display */}
+        <div className="events-display-section">
+          {/* Navigation Arrow Left */}
+          {displayedEvents.length > 0 && (
+            <button className="nav-arrow nav-arrow-left" onClick={prevPage}>
+              <FaChevronLeft />
+            </button>
+          )}
+
+          {/* Events Grid */}
+          <div className="events-grid">
+            {displayedEvents.length > 0 ? (
+              displayedEvents.map((event) => (
+                <div key={event.id} className="event-card">
+                  <div className="event-header">
+                    <h3 className="event-title">{event.title}</h3>
+                  </div>
+                  
+                  <div className="event-details">
+                    <div className="event-detail-row">
+                      <span className="detail-label">Date:</span>
+                      <span className="detail-value">{event.date}</span>
+                    </div>
+                    <div className="event-detail-row">
+                      <span className="detail-label">Time:</span>
+                      <span className="detail-value">{event.time}</span>
+                    </div>
+                    <div className="event-detail-row">
+                      <span className="detail-label">Location:</span>
+                      <span className="detail-value">{event.venue}</span>
+                    </div>
+                    <div className="event-detail-row">
+                      <span className="detail-label">Category:</span>
+                      <span className="detail-value">{event.category}</span>
+                    </div>
+                    <div className="event-detail-row">
+                      <span className="detail-label">Session Link:</span>
+                      <span className="detail-value">{event.sessionLink}</span>
+                    </div>
+                  </div>
+
+                  <div className="event-actions">
+                    <button
+                      className={`register-btn ${event.registered || registeredEvents.includes(event.title) ? 'registered' : ''}`}
+                      onClick={() => handleRegister(event.title)}
+                    >
+                      {event.registered || registeredEvents.includes(event.title) ? 'REGISTERED' : 'REGISTER NOW'}
+                    </button>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="no-events">
+                <p>No {currentEventType} events found.</p>
+              </div>
+            )}
+          </div>
+
+          {/* Navigation Arrow Right */}
+          {displayedEvents.length > 0 && (
+            <button className="nav-arrow nav-arrow-right" onClick={nextPage}>
+              <FaChevronRight />
+            </button>
+          )}
+        </div>
       </div>
 
-    {/* Toast Container for showing Toastify messages */}
-    {/* <ToastContainer /> */}
+      <ToastContainer />
     </div>
   );
 };

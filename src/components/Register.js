@@ -20,10 +20,7 @@ const Register = ({ switchToLogin }) => {
       else delete newErrors.email;
     }
 
-    if (name === "id") {
-      if (!/^(n|N)\d{6}$/.test(value)) newErrors.id = "Invalid ID format.";
-      else delete newErrors.id;
-    }
+  
 
     if (name === "password") {
       if (value.length < 6) newErrors.password = "Password must be at least 6 characters.";

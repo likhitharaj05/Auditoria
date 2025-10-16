@@ -1,48 +1,114 @@
 import React, { useState, useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { restoreAuth, logout } from "./AuthSlice";
 import { useNavigate } from "react-router-dom";
 import { ToastContainer, toast } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css'; // also add this if not done yet
+import 'react-toastify/dist/ReactToastify.css';
 
 const AdminPanel = () => {
-  const [isFormVisible, setIsFormVisible] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editEventId, setEditEventId] = useState(null);
   const [events, setEvents] = useState([]);
-  const [eventData, setEventData] = useState({
-    title: "",
-    description: "",
-    date: "",
-    time: "",
-    venue: "",
-    Max_registrations: "",
-  });
-
+  const [academicEvents, setAcademicEvents] = useState([]);
+  const [nonAcademicEvents, setNonAcademicEvents] = useState([]);
+  const [currentAcademicPage, setCurrentAcademicPage] = useState(0);
+  const [currentNonAcademicPage, setCurrentNonAcademicPage] = useState(0);
   const [registeredStudents, setRegisteredStudents] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [attendance, setAttendance] = useState({});
-  const navigate = useNavigate();
-
-    // 🛡️ Check for admin access on mount
-    useEffect(() => {
-      const userRole = localStorage.getItem("role"); // or localStorage.getItem("isAdmin")
-      if (userRole !== "admin") {
-        //alert("Unauthorized access! Redirecting to home.");
-        navigate("/adminLogin"); // or navigate("/login")
-        toast.error("Oops! This page is restricted to administrators only.");
-
-      }
-    }, [navigate]);
+  const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
+  const [showDoubtModal, setShowDoubtModal] = useState(false);
+  const [showNotificationModal, setShowNotificationModal] = useState(false);
   
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+  
+  // ✅ Get authentication state from Redux
+  const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
+  const userRole = useSelector((state) => state.auth.role);
+  const userEmail = useSelector((state) => state.auth.userEmail);
 
+  // ✅ Restore authentication state on component mount
+  useEffect(() => {
+    dispatch(restoreAuth());
+  }, [dispatch]);
+
+  // 🛡️ Enhanced admin access check
+  useEffect(() => {
+    const authData = localStorage.getItem('auth');
+    const isLoggedIn = isAuthenticated || (authData && JSON.parse(authData).isAuthenticated);
+    const currentRole = userRole || (authData && JSON.parse(authData).role);
+
+    if (!isLoggedIn || currentRole !== "admin") {
+      toast.error("Oops! This page is restricted to administrators only.");
+      navigate("/adminLogin");
+      return;
+    }
+
+    // If user is authenticated but Redux state is not updated, restore it
+    if (!isAuthenticated && authData) {
+      dispatch(restoreAuth());
+    }
+  }, [isAuthenticated, userRole, navigate, dispatch]);
+  
   useEffect(() => {
     const fetchEvents = async () => {
       try {
         const response = await fetch("http://localhost:5000/getEvents");
         const data = await response.json();
-        console.log("Fetched events:", data); // Debug
+        console.log("Fetched events:", data);
 
         if (Array.isArray(data.events)) {
           setEvents(data.events);
+          
+          // Sample academic events for demonstration
+          const sampleAcademicEvents = [
+            {
+              id: 1,
+              title: "Gate Strategies 2026",
+              description: "gate",
+              date: "28/06/2025",
+              time: "11:57 pm",
+              venue: "SAC Auditorium",
+              sessionLink: "https://meet.google.com/abc-defg-hij",
+              registered: false,
+              type: "academic"
+            },
+            {
+              id: 2,
+              title: "Hackathon",
+              description: "24/7 Hackathon",
+              date: "30/05/2005",
+              time: "9:00 am",
+              venue: "SAC",
+              sessionLink: "https://meet.google.com/xyz-uvw-rst",
+              registered: false,
+              type: "academic"
+            }
+          ];
+
+          // Sample non-academic events for demonstration
+          const sampleNonAcademicEvents = [
+            {
+              id: 3,
+              title: "HANUMAN",
+              description: "A playful act",
+              date: "31/05/2025",
+              venue: "SAC Auditorium",
+              registered: false,
+              type: "non-academic"
+            },
+            {
+              id: 4,
+              title: "salaar",
+              description: "Salaar",
+              date: "05/05/2005",
+              venue: "SAC Auditorium",
+              registered: false,
+              type: "non-academic"
+            }
+          ];
+
+          setAcademicEvents(sampleAcademicEvents);
+          setNonAcademicEvents(sampleNonAcademicEvents);
         } else {
           console.warn("Unexpected data format:", data);
           setEvents([]);
@@ -56,73 +122,7 @@ const AdminPanel = () => {
     fetchEvents();
   }, []);
 
-  const handleFormSubmit = async (e) => {
-    e.preventDefault();
-
-    if (isEditing) {
-      try {
-        const response = await fetch("http://localhost:5000/updateEvent", {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ id: editEventId, ...eventData }),
-        });
-
-        const result = await response.json();
-
-        if (response.ok) {
-          console.log("Event updated successfully:", result);
-          setEvents(events.map((event) => (event.id === editEventId ? { ...event, ...eventData } : event)));
-          setIsEditing(false);
-          setIsFormVisible(false);
-          setEventData({ title: "", description: "", date: "", time: "", venue: "", Max_registrations: "" });
-        } else {
-          console.error("Error updating event:", result.message);
-        }
-      } catch (error) {
-        console.error("Error occurred during event update:", error);
-      }
-    } else {
-      try {
-        const response = await fetch("http://localhost:5000/addEvent", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(eventData),
-        });
-
-        const result = await response.json();
-
-        if (response.ok) {
-          console.log("Event added successfully:", result);
-          setEvents([...events, result.event]);
-          setIsFormVisible(false);
-        } else {
-          console.error("Error adding event:", result.message);
-        }
-      } catch (error) {
-        console.error("Error occurred during form submission:", error);
-      }
-    }
-  };
-
-  const handleEdit = (event) => {
-    setIsFormVisible(true);
-    setIsEditing(true);
-    setEditEventId(event.id);
-    setEventData({
-      title: event.title,
-      description: event.description,
-      date: event.date,
-      time: event.time,
-      venue: event.venue,
-      Max_registrations: event.Max_registrations,
-    });
-  };
-
-  const handleDelete = async (eventId) => {
+  const handleDelete = async (eventId, eventType) => {
     try {
       const response = await fetch(`http://localhost:5000/deleteEvent/${eventId}`, {
         method: "DELETE",
@@ -131,44 +131,28 @@ const AdminPanel = () => {
       const result = await response.json();
 
       if (response.ok) {
-        setEvents(events.filter((event) => event.id !== eventId));
-        console.log("Event deleted successfully:", result);
+        if (eventType === "academic") {
+          setAcademicEvents(academicEvents.filter((event) => event.id !== eventId));
+        } else {
+          setNonAcademicEvents(nonAcademicEvents.filter((event) => event.id !== eventId));
+        }
+        toast.success("Event deleted successfully!");
       } else {
         console.error("Error deleting event:", result.message);
+        toast.error("Failed to delete event");
       }
     } catch (error) {
       console.error("Error occurred during event deletion:", error);
+      toast.error("Failed to delete event");
     }
   };
 
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setEventData({
-      ...eventData,
-      [name]: value,
-    });
+  const handleEdit = (event) => {
+    // TODO: Implement edit functionality
+    toast.info("Edit functionality coming soon!");
   };
 
-  const createAttendanceTable = async (eventTitle) => {
-    try {
-      const response = await fetch("http://localhost:5000/createAttendanceTable", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventTitle }),
-      });
-
-      const result = await response.json();
-      if (response.ok) {
-        console.log(result.message);
-      } else {
-        console.error("Error creating attendance table:", result.message);
-      }
-    } catch (error) {
-      console.error("Error creating attendance table:", error);
-    }
-  };
-
-  const handleAttendance = async (eventTitle) => {
+  const handleManageAttendance = async (eventTitle) => {
     try {
       const response = await fetch(`http://localhost:5000/getRegisteredStudents/${eventTitle}`);
       const data = await response.json();
@@ -176,14 +160,30 @@ const AdminPanel = () => {
       if (response.ok) {
         setSelectedEvent(eventTitle);
         setRegisteredStudents(data.registeredStudents || []);
-        createAttendanceTable(eventTitle);
-        setAttendance({});
+        setIsAttendanceModalOpen(true);
       } else {
         console.error("Error fetching registered students:", data.message);
+        toast.error("Failed to fetch registered students");
       }
     } catch (error) {
       console.error("Error fetching registered students:", error);
+      toast.error("Failed to fetch registered students");
     }
+  };
+
+  const handleGenerateQR = (eventTitle) => {
+    // TODO: Implement QR generation
+    toast.info("QR generation coming soon!");
+  };
+
+  const handleShowDoubts = (eventTitle) => {
+    setSelectedEvent(eventTitle);
+    setShowDoubtModal(true);
+  };
+
+  const handleSendNotification = (eventTitle) => {
+    setSelectedEvent(eventTitle);
+    setShowNotificationModal(true);
   };
 
   const handleCheckboxChange = (studentEmail) => {
@@ -209,1324 +209,342 @@ const AdminPanel = () => {
         });
       }
 
-      alert("Attendance marked successfully!");
+      toast.success("Attendance marked successfully!");
+      setIsAttendanceModalOpen(false);
       setSelectedEvent(null);
     } catch (error) {
       console.error("Error marking attendance:", error);
+      toast.error("Failed to mark attendance");
     }
   };
 
+  const nextAcademicPage = () => {
+    const totalPages = Math.ceil(academicEvents.length / 2);
+    if (currentAcademicPage < totalPages - 1) {
+      setCurrentAcademicPage(currentAcademicPage + 1);
+    }
+  };
+
+  const prevAcademicPage = () => {
+    if (currentAcademicPage > 0) {
+      setCurrentAcademicPage(currentAcademicPage - 1);
+    }
+  };
+
+  const nextNonAcademicPage = () => {
+    const totalPages = Math.ceil(nonAcademicEvents.length / 2);
+    if (currentNonAcademicPage < totalPages - 1) {
+      setCurrentNonAcademicPage(currentNonAcademicPage + 1);
+    }
+  };
+
+  const prevNonAcademicPage = () => {
+    if (currentNonAcademicPage > 0) {
+      setCurrentNonAcademicPage(currentNonAcademicPage - 1);
+    }
+  };
+
+  const getCurrentAcademicEvents = () => {
+    const startIndex = currentAcademicPage * 2;
+    return academicEvents.slice(startIndex, startIndex + 2);
+  };
+
+  const getCurrentNonAcademicEvents = () => {
+    const startIndex = currentNonAcademicPage * 2;
+    return nonAcademicEvents.slice(startIndex, startIndex + 2);
+  };
+
   return (
-    <div className="events-container">
-      <div className="admin-header">
-        <h1 className="admin-heading">Welcome to the Admin Panel</h1>
-        <button type="button" className="back-button" onClick={() => navigate("/")}>
-          ⬅ Back
-        </button>
-      </div>
-      <p>Manage events, users, and settings here.</p>
-
-      <button
-        onClick={() => {
-          setIsFormVisible(!isFormVisible);
-          setIsEditing(false);
-        }}
-        className="add-event-button"
-      >
-        {isFormVisible ? "Cancel" : "Add Event (+)"}
-      </button>
-
-      {isFormVisible && (
-        <form onSubmit={handleFormSubmit} className="event-form">
-          <div>
-            <label htmlFor="title">Event Title</label>
-            <input type="text" id="title" name="title" value={eventData.title} onChange={handleInputChange} required />
-          </div>
-          <div>
-            <label htmlFor="description">Event Description</label>
-            <textarea
-              id="description"
-              name="description"
-              value={eventData.description}
-              onChange={handleInputChange}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="date">Event Date</label>
-            <input type="date" id="date" name="date" value={eventData.date} onChange={handleInputChange} required />
-          </div>
-          <div>
-            <label htmlFor="time">Event Time</label>
-            <input type="time" id="time" name="time" value={eventData.time} onChange={handleInputChange} required />
-          </div>
-          <div>
-            <label htmlFor="venue">Event Venue</label>
-            <input type="text" id="venue" name="venue" value={eventData.venue} onChange={handleInputChange} required />
-          </div>
-          <div>
-            <label htmlFor="Max_registrations">Max Registrations</label>
-            <input
-              type="number"
-              id="Max_registrations"
-              name="Max_registrations"
-              value={eventData.Max_registrations}
-              onChange={handleInputChange}
-              required
-            />
-          </div>
-          <button type="submit" className="add-event-submit-button">
-            {isEditing ? "Update Event" : "Add Event"}
+    <div className="admin-interface">
+      <ToastContainer />
+      
+      {/* Top Navigation Bar */}
+      <nav className="admin-navbar">
+        <div className="admin-logo">
+          <h1 className="admin-logo-text">AUDITORIA</h1>
+        </div>
+        <div className="admin-nav-links">
+          <a href="/about" className="admin-nav-link">About</a>
+          <a href="/services" className="admin-nav-link">Services</a>
+          <a href="/adminPanel" className="admin-nav-link active">Admin Panel</a>
+          <button 
+            className="admin-logout-btn"
+            onClick={() => {
+              dispatch(logout());
+              navigate("/");
+            }}
+          >
+            <span>Logout</span>
+            <span className="logout-icon">↪</span>
           </button>
-        </form>
-      )}
+        </div>
+      </nav>
 
-      <div className="events-list">
-        {Array.isArray(events) && events.length > 0 ? (
-          events.map((event) => (
-            <div key={event.id} className="event-item">
-              <h3>{event.title}</h3>
-              <p><strong>Date:</strong> {event.date}</p>
-              <p><strong>Time:</strong> {event.time}</p>
-              <p><strong>Location:</strong> {event.venue}</p>
-              <p>{event.description}</p>
-              <button onClick={() => handleEdit(event)} className="edit-event-button">EDIT</button>
-              <button onClick={() => handleDelete(event.id)} className="delete-event-button">DELETE</button>
-              <button onClick={() => handleAttendance(event.title)} className="attendance-button">
-                MANAGE ATTENDANCE
+      {/* Main Content */}
+      <div className="admin-main-content">
+        {/* Header */}
+        <div className="admin-interface-header">
+          <h1 className="admin-interface-title">Welcome to the Admin Panel</h1>
+          <p className="admin-interface-subtitle">Manage events, users, and settings here.</p>
+          <button 
+            className="admin-back-button"
+            onClick={() => navigate("/")}
+          >
+            ⬅ Back
+          </button>
+        </div>
+
+      {/* Academic Events Section */}
+      <div className="admin-events-section academic-section">
+        <div className="admin-section-header">
+          <h2 className="admin-section-title">ACADEMIC EVENTS</h2>
+          <div className="admin-nav-arrows">
+            <button 
+              className={`admin-nav-arrow ${currentAcademicPage === 0 ? 'disabled' : ''}`}
+              onClick={prevAcademicPage}
+              disabled={currentAcademicPage === 0}
+            >
+              ←
+            </button>
+            <button 
+              className={`admin-nav-arrow ${currentAcademicPage >= Math.ceil(academicEvents.length / 2) - 1 ? 'disabled' : ''}`}
+              onClick={nextAcademicPage}
+              disabled={currentAcademicPage >= Math.ceil(academicEvents.length / 2) - 1}
+            >
+              →
+            </button>
+          </div>
+        </div>
+
+        <div className="admin-events-grid">
+          {getCurrentAcademicEvents().map((event) => (
+            <div key={event.id} className="admin-event-card">
+              <div className="admin-event-header">
+                <h3 className="admin-event-title">{event.title}</h3>
+                <div className="admin-event-actions">
+                  <button 
+                    className="admin-edit-btn"
+                    onClick={() => handleEdit(event)}
+                    title="Edit"
+                  >
+                    ✏️
+                  </button>
+                  <button 
+                    className="admin-delete-btn"
+                    onClick={() => handleDelete(event.id, 'academic')}
+                    title="Delete"
+                  >
+                    🗑️
+                  </button>
+                </div>
+              </div>
+              
+              <div className="admin-event-details">
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Date:</span>
+                  <span className="admin-detail-value">{event.date}</span>
+                </div>
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Time:</span>
+                  <span className="admin-detail-value">{event.time}</span>
+                </div>
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Location:</span>
+                  <span className="admin-detail-value">{event.venue}</span>
+                </div>
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Description:</span>
+                  <span className="admin-detail-value">{event.description}</span>
+                </div>
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Session Link:</span>
+                  <span className="admin-detail-value">{event.sessionLink}</span>
+                </div>
+              </div>
+
+              <div className="admin-event-buttons">
+                <button 
+                  className="admin-manage-attendance-btn"
+                  onClick={() => handleManageAttendance(event.title)}
+                >
+                  MANAGE ATTENDANCE
+                </button>
+                <button 
+                  className="admin-generate-qr-btn"
+                  onClick={() => handleGenerateQR(event.title)}
+                >
+                  📱 Generate QR
+                </button>
+                <button 
+                  className="admin-show-doubts-btn"
+                  onClick={() => handleShowDoubts(event.title)}
+                >
+                  SHOW DOUBTS
+                </button>
+                <button 
+                  className="admin-send-notification-btn"
+                  onClick={() => handleSendNotification(event.title)}
+                >
+                  SEND NOTIFICATION
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Non-Academic Events Section */}
+      <div className="admin-events-section non-academic-section">
+        <div className="admin-section-header">
+          <h2 className="admin-section-title">NON-ACADEMIC EVENTS</h2>
+          <div className="admin-nav-arrows">
+            <button 
+              className={`admin-nav-arrow ${currentNonAcademicPage === 0 ? 'disabled' : ''}`}
+              onClick={prevNonAcademicPage}
+              disabled={currentNonAcademicPage === 0}
+            >
+              ←
+            </button>
+            <button 
+              className={`admin-nav-arrow ${currentNonAcademicPage >= Math.ceil(nonAcademicEvents.length / 2) - 1 ? 'disabled' : ''}`}
+              onClick={nextNonAcademicPage}
+              disabled={currentNonAcademicPage >= Math.ceil(nonAcademicEvents.length / 2) - 1}
+            >
+              →
+            </button>
+          </div>
+        </div>
+
+        <div className="admin-events-grid">
+          {getCurrentNonAcademicEvents().map((event) => (
+            <div key={event.id} className="admin-event-card">
+              <div className="admin-event-header">
+                <h3 className="admin-event-title">{event.title}</h3>
+                <div className="admin-event-actions">
+                  <button 
+                    className="admin-edit-btn"
+                    onClick={() => handleEdit(event)}
+                    title="Edit"
+                  >
+                    ✏️
+                  </button>
+                  <button 
+                    className="admin-delete-btn"
+                    onClick={() => handleDelete(event.id, 'non-academic')}
+                    title="Delete"
+                  >
+                    🗑️
+                  </button>
+                </div>
+              </div>
+              
+              <div className="admin-event-details">
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Date:</span>
+                  <span className="admin-detail-value">{event.date}</span>
+                </div>
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Venue:</span>
+                  <span className="admin-detail-value">{event.venue}</span>
+                </div>
+                <div className="admin-event-detail-row">
+                  <span className="admin-detail-label">Description:</span>
+                  <span className="admin-detail-value">{event.description}</span>
+                </div>
+              </div>
+
+              <div className="admin-event-buttons">
+                <button 
+                  className="admin-delete-event-btn"
+                  onClick={() => handleDelete(event.id, 'non-academic')}
+                >
+                  DELETE
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Attendance Modal */}
+      {isAttendanceModalOpen && (
+        <div className="admin-modal-overlay">
+          <div className="admin-modal">
+            <h2>Take Attendance for {selectedEvent}</h2>
+            {registeredStudents.length > 0 ? (
+              <div className="admin-attendance-list">
+                {registeredStudents.map((student, index) => (
+                  <div key={index} className="admin-attendance-item">
+                    <span>{student.student_email}</span>
+                    <input
+                      type="checkbox"
+                      checked={!!attendance[student.student_email]}
+                      onChange={() => handleCheckboxChange(student.student_email)}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p>No students registered for this event.</p>
+            )}
+            <div className="admin-modal-buttons">
+              <button 
+                className="admin-submit-attendance-btn"
+                onClick={submitAttendance}
+              >
+                ✅ Submit Attendance
+              </button>
+              <button 
+                className="admin-close-btn"
+                onClick={() => setIsAttendanceModalOpen(false)}
+              >
+                ❌ Close
               </button>
             </div>
-          ))
-        ) : (
-          <p>No events found.</p>
-        )}
-      </div>
-
-      {selectedEvent && (
-        <div className="attendance-modal">
-          <h2>Take Attendance for {selectedEvent}</h2>
-          {registeredStudents.length > 0 ? (
-            <ul>
-              {registeredStudents.map((student, index) => (
-                <li key={index}>
-                  {student.student_email}
-                  <input
-                    type="checkbox"
-                    checked={!!attendance[student.student_email]}
-                    onChange={() => handleCheckboxChange(student.student_email)}
-                  />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No students registered for this event.</p>
-          )}
-          <button onClick={submitAttendance} className="submit-attendance-button">✅ Submit Attendance</button>
-          <button onClick={() => setSelectedEvent(null)}>❌ Close</button>
+          </div>
         </div>
       )}
+
+      {/* Show Doubts Modal */}
+      {showDoubtModal && (
+        <div className="admin-modal-overlay">
+          <div className="admin-modal">
+            <h2>Doubts for {selectedEvent}</h2>
+            <p>No doubts submitted yet.</p>
+            <button 
+              className="admin-close-btn"
+              onClick={() => setShowDoubtModal(false)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Send Notification Modal */}
+      {showNotificationModal && (
+        <div className="admin-modal-overlay">
+          <div className="admin-modal">
+            <h2>Send Notification for {selectedEvent}</h2>
+            <textarea 
+              placeholder="Enter your notification message..."
+              className="admin-notification-input"
+            />
+            <div className="admin-modal-buttons">
+              <button className="admin-send-btn">Send</button>
+              <button 
+                className="admin-close-btn"
+                onClick={() => setShowNotificationModal(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      </div> {/* Close admin-main-content */}
     </div>
   );
 };
 
 export default AdminPanel;
-
-
-// import React, { useState, useEffect } from "react";
-// import { useNavigate } from "react-router-dom";  
-
-// const AdminPanel = () => {
-//   const [isFormVisible, setIsFormVisible] = useState(false);
-//   const [isEditing, setIsEditing] = useState(false);
-//   const [editEventId, setEditEventId] = useState(null);
-//   const [events, setEvents] = useState([]);
-//   const [eventData, setEventData] = useState({
-//     title: "",
-//     description: "",
-//     date: "",
-//     time: "",
-//     venue: "",
-//     Max_registrations: "", // ← Add this
-//   });
-
-//   const [registeredStudents, setRegisteredStudents] = useState([]);
-//   const [selectedEvent, setSelectedEvent] = useState(null);
-//   const [attendance, setAttendance] = useState({}); // Store attendance state
-//   const navigate = useNavigate(); 
-
-//   // Fetch events from backend
-//   useEffect(() => {
-//     const fetchEvents = async () => {
-//       try {
-//         const response = await fetch("http://localhost:5000/getEvents");
-//         const data = await response.json();
-//         if (data.events) {
-//           setEvents(data.events);
-//         }
-//       } catch (error) {
-//         console.error("Error fetching events:", error);
-//       }
-//     };
-
-//     fetchEvents();
-//   }, []);
-//   const handleFormSubmit = async (e) => {
-//     e.preventDefault();
-    
-//     if (isEditing) {
-//       // Update event
-//       try {
-//         const response = await fetch("http://localhost:5000/updateEvent", {
-//           method: "PUT",
-//           headers: {
-//             "Content-Type": "application/json",
-//           },
-//           body: JSON.stringify({ id: editEventId, ...eventData }),
-//         });
-
-//         const result = await response.json();
-
-//         if (response.ok) {
-//           console.log("Event updated successfully:", result);
-//           setEvents(events.map((event) => (event.id === editEventId ? { ...event, ...eventData } : event)));
-//           setIsEditing(false);
-//           setIsFormVisible(false);
-//           setEventData({ title: "", description: "", date: "", time: "", venue: "", Max_registrations: ""});
-//         } else {
-//           console.error("Error updating event:", result.message);
-//         }
-//       } catch (error) {
-//         console.error("Error occurred during event update:", error);
-//       }
-//     } else {
-//       // Add new event
-//       try {
-//         const response = await fetch("http://localhost:5000/addEvent", {
-//           method: "POST",
-//           headers: {
-//             "Content-Type": "application/json",
-//           },
-//           body: JSON.stringify(eventData),
-//         });
-
-//         const result = await response.json();
-
-//         if (response.ok) {
-//           console.log("Event added successfully:", result);
-//           setEvents([...events, result.event]);
-//           setIsFormVisible(false);
-//         } else {
-//           console.error("Error adding event:", result.message);
-//         }
-//       } catch (error) {
-//         console.error("Error occurred during form submission:", error);
-//       }
-//     }
-//   };
-
-//   const handleEdit = (event) => {
-//     setIsFormVisible(true);
-//     setIsEditing(true);
-//     setEditEventId(event.id);
-//     setEventData({
-//       title: event.title,
-//       description: event.description,
-//       date: event.date,
-//       time: event.time,
-//       venue: event.venue,
-//       Max_registrations: event.Max_registrations,
-//     });
-//   };
-
-//   const handleDelete = async (eventId) => {
-//     try {
-//       const response = await fetch(`http://localhost:5000/deleteEvent/${eventId}`, {
-//         method: "DELETE",
-//       });
-
-//       const result = await response.json();
-
-//       if (response.ok) {
-//         setEvents(events.filter((event) => event.id !== eventId));
-//         console.log("Event deleted successfully:", result);
-//       } else {
-//         console.error("Error deleting event:", result.message);
-//       }
-//     } catch (error) {
-//       console.error("Error occurred during event deletion:", error);
-//     }
-//   };
-//   const handleInputChange = (e) => {
-//     const { name, value } = e.target;
-//     setEventData({
-//       ...eventData,
-//       [name]: value,
-//     });
-//   };
-
-//   // Create Attendance Table for the event
-//   const createAttendanceTable = async (eventTitle) => {
-//     try {
-//       const response = await fetch("http://localhost:5000/createAttendanceTable", {
-//         method: "POST",
-//         headers: { "Content-Type": "application/json" },
-//         body: JSON.stringify({ eventTitle }),
-//       });
-
-//       const result = await response.json();
-//       if (response.ok) {
-//         console.log(result.message);
-//       } else {
-//         console.error("Error creating attendance table:", result.message);
-//       }
-//     } catch (error) {
-//       console.error("Error creating attendance table:", error);
-//     }
-//   };
-
-//   // Fetch registered students for the selected event
-//   const handleAttendance = async (eventTitle) => {
-//     try {
-//       const response = await fetch(`http://localhost:5000/getRegisteredStudents/${eventTitle}`);
-//       const data = await response.json();
-
-//       if (response.ok) {
-//         setSelectedEvent(eventTitle);
-//         setRegisteredStudents(data.registeredStudents || []);
-//         createAttendanceTable(eventTitle); // Ensure attendance table is created
-//         setAttendance({}); // Reset attendance selection
-//       } else {
-//         console.error("Error fetching registered students:", data.message);
-//       }
-//     } catch (error) {
-//       console.error("Error fetching registered students:", error);
-//     }
-//   };
-
-//   // Handle checkbox change for marking attendance
-//   const handleCheckboxChange = (studentEmail) => {
-//     setAttendance((prev) => ({
-//       ...prev,
-//       [studentEmail]: !prev[studentEmail], // Toggle attendance state
-//     }));
-//   };
-
-//   // Submit attendance to the backend
-//   const submitAttendance = async () => {
-//     try {
-//       for (const studentEmail in attendance) {
-//         const attended = attendance[studentEmail];
-
-//         await fetch("http://localhost:5000/markAttendance", {
-//           method: "POST",
-//           headers: { "Content-Type": "application/json" },
-//           body: JSON.stringify({
-//             eventTitle: selectedEvent,
-//             studentEmail,
-//             attended,
-//           }),
-//         });
-//       }
-
-//       alert("Attendance marked successfully!");
-//       setSelectedEvent(null); // Close modal
-//     } catch (error) {
-//       console.error("Error marking attendance:", error);
-//     }
-//   };
-
-//   return (
-//     <div className="events-container">
-//     <div className="admin-header">
-//   <h1 className="admin-heading">Welcome to the Admin Panel</h1>
-//   <button
-//     type="button"
-//     className="back-button"
-//     onClick={() => navigate("/")}
-//   >
-//     ⬅ Back
-//   </button>
-// </div>
-//       {/* <button
-//   type="button"  // <--- Add this to prevent form submission
-//   className="auth-button"
-//   onClick={() => navigate("/")}
-// >
-//   Back
-// </button> */}
-//       <p>Manage events, users, and settings here.</p>
-
-     
-
-//       <button
-//         onClick={() => {
-//           setIsFormVisible(!isFormVisible);
-//           setIsEditing(false);
-//         }}
-//         className="add-event-button"
-//       >
-//         {isFormVisible ? "Cancel" : "Add Event (+)"}
-//       </button>
-//       {isFormVisible && (
-//         <form onSubmit={handleFormSubmit} className="event-form">
-//           <div>
-//             <label htmlFor="title">Event Title</label>
-//             <input
-//               type="text"
-//               id="title"
-//               name="title"
-//               value={eventData.title}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="description">Event Description</label>
-//             <textarea
-//               id="description"
-//               name="description"
-//               value={eventData.description}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="date">Event Date</label>
-//             <input
-//               type="date"
-//               id="date"
-//               name="date"
-//               value={eventData.date}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="time">Event Time</label>
-//             <input
-//               type="time"
-//               id="time"
-//               name="time"
-//               value={eventData.time}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="venue">Event Venue</label>
-//             <input
-//               type="text"
-//               id="venue"
-//               name="venue"
-//               value={eventData.venue}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//   <label htmlFor="Max_registrations">Max Registrations</label>
-//   <input
-//     type="number"
-//     id="Max_registrations"
-//     name="Max_registrations"
-//     value={eventData.Max_registrations}
-//     onChange={handleInputChange}
-//     required
-//   />
-// </div>
-
-//           <button type="submit" className="add-event-submit-button">
-//             {isEditing ? "Update Event" : "Add Event"}
-//           </button>
-//         </form>
-//       )}
-//       {/* Event List */}
-//       <div className="events-list">
-//         {events.map((event) => (
-//           <div key={event.id} className="event-item">
-//             <h3>{event.title}</h3>
-//             <p><strong>Date:</strong> {event.date}</p>
-//             <p><strong>Time:</strong> {event.time}</p>
-//             <p><strong>Location:</strong> {event.venue}</p>
-//             <p>{event.description}</p>
-//             <button onClick={() => handleEdit(event)} className="edit-event-button">
-//               EDIT
-//             </button>
-//             <button onClick={() => handleDelete(event.id)} className="delete-event-button">
-//              DELETE
-//             </button>
-//             <button onClick={() => handleAttendance(event.title)} className="attendance-button">
-//               MANAGE  ATTENDANCE
-//             </button>
-//           </div>
-//         ))}
-//       </div>
-
-//       {/* Attendance Modal */}
-//       {selectedEvent && (
-//         <div className="attendance-modal">
-//           <h2>Take Attendance for {selectedEvent}</h2>
-
-//           {registeredStudents.length > 0 ? (
-//             <ul>
-//               {registeredStudents.map((student, index) => (
-//                 <li key={index}>
-//                   {student.student_email}
-//                   <input
-//                     type="checkbox"
-//                     checked={!!attendance[student.student_email]} // Convert undefined to false
-//                     onChange={() => handleCheckboxChange(student.student_email)}
-//                   />
-//                 </li>
-//               ))}
-//             </ul>
-//           ) : (
-//             <p>No students registered for this event.</p>
-//           )}
-
-//           <button onClick={submitAttendance} className="submit-attendance-button">
-//             ✅ Submit Attendance
-//           </button>
-//           <button onClick={() => setSelectedEvent(null)}>❌ Close</button>
-//         </div>
-//       )}
-//     </div>
-//   );
-// };
-
-// export default AdminPanel;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// import React, { useState, useEffect } from "react";
-
-// const AdminPanel = () => {
-//   const [isFormVisible, setIsFormVisible] = useState(false);
-//   const [isEditing, setIsEditing] = useState(false);
-//   const [editEventId, setEditEventId] = useState(null);
-//   const [events, setEvents] = useState([]);
-//   const [eventData, setEventData] = useState({
-//     title: "",
-//     description: "",
-//     date: "",
-//     time: "",
-//     venue: "",
-//   });
-//   const [registeredStudents, setRegisteredStudents] = useState([]);
-//   const [selectedEvent, setSelectedEvent] = useState(null);
-
-//   // Fetch events from backend
-//   useEffect(() => {
-//     const fetchEvents = async () => {
-//       try {
-//         const response = await fetch("http://localhost:5000/getEvents");
-//         const data = await response.json();
-//         if (data.events) {
-//           setEvents(data.events);
-//         }
-//       } catch (error) {
-//         console.error("Error fetching events:", error);
-//       }
-//     };
-
-//     fetchEvents();
-//   }, []);
-
-//   const handleInputChange = (e) => {
-//     const { name, value } = e.target;
-//     setEventData({
-//       ...eventData,
-//       [name]: value,
-//     });
-//   };
-
-//   const handleFormSubmit = async (e) => {
-//     e.preventDefault();
-    
-//     if (isEditing) {
-//       // Update event
-//       try {
-//         const response = await fetch("http://localhost:5000/updateEvent", {
-//           method: "PUT",
-//           headers: {
-//             "Content-Type": "application/json",
-//           },
-//           body: JSON.stringify({ id: editEventId, ...eventData }),
-//         });
-
-//         const result = await response.json();
-
-//         if (response.ok) {
-//           console.log("Event updated successfully:", result);
-//           setEvents(events.map((event) => (event.id === editEventId ? { ...event, ...eventData } : event)));
-//           setIsEditing(false);
-//           setIsFormVisible(false);
-//           setEventData({ title: "", description: "", date: "", time: "", venue: "" });
-//         } else {
-//           console.error("Error updating event:", result.message);
-//         }
-//       } catch (error) {
-//         console.error("Error occurred during event update:", error);
-//       }
-//     } else {
-//       // Add new event
-//       try {
-//         const response = await fetch("http://localhost:5000/addEvent", {
-//           method: "POST",
-//           headers: {
-//             "Content-Type": "application/json",
-//           },
-//           body: JSON.stringify(eventData),
-//         });
-
-//         const result = await response.json();
-
-//         if (response.ok) {
-//           console.log("Event added successfully:", result);
-//           setEvents([...events, result.event]);
-//           setIsFormVisible(false);
-//         } else {
-//           console.error("Error adding event:", result.message);
-//         }
-//       } catch (error) {
-//         console.error("Error occurred during form submission:", error);
-//       }
-//     }
-//   };
-
-//   const handleEdit = (event) => {
-//     setIsFormVisible(true);
-//     setIsEditing(true);
-//     setEditEventId(event.id);
-//     setEventData({
-//       title: event.title,
-//       description: event.description,
-//       date: event.date,
-//       time: event.time,
-//       venue: event.venue,
-//     });
-//   };
-
-//   const handleDelete = async (eventId) => {
-//     try {
-//       const response = await fetch(`http://localhost:5000/deleteEvent/${eventId}`, {
-//         method: "DELETE",
-//       });
-
-//       const result = await response.json();
-
-//       if (response.ok) {
-//         setEvents(events.filter((event) => event.id !== eventId));
-//         console.log("Event deleted successfully:", result);
-//       } else {
-//         console.error("Error deleting event:", result.message);
-//       }
-//     } catch (error) {
-//       console.error("Error occurred during event deletion:", error);
-//     }
-//   };
-
-//   // const handleAttendance = async (eventTitle) => {
-//   //   try {
-//   //     const response = await fetch(`http://localhost:5000/getRegisteredStudents/${eventTitle}`);
-//   //     const data = await response.json();
-
-//   //     if (response.ok) {
-//   //       setSelectedEvent(eventTitle);
-//   //       setRegisteredStudents(data.registeredStudents);
-//   //     } else {
-//   //       console.error("Error fetching registered students:", data.message);
-//   //     }
-//   //   } catch (error) {
-//   //     console.error("Error fetching registered students:", error);
-//   //   }
-//   // };
-//   const handleAttendance = async (eventTitle) => {
-//     try {
-//       const response = await fetch(`http://localhost:5000/getRegisteredStudents/${eventTitle}`);
-//       const data = await response.json();
-  
-//       if (response.ok) {
-//         setSelectedEvent(eventTitle);
-//         setRegisteredStudents(data.registeredStudents || []);  // 🟢 Ensure it's always an array
-//       } else {
-//         console.error("Error fetching registered students:", data.message);
-//         setRegisteredStudents([]);  // 🟢 Handle error case
-//       }
-//     } catch (error) {
-//       console.error("Error fetching registered students:", error);
-//       setRegisteredStudents([]);  // 🟢 Prevent undefined state
-//     }
-//   };
-  
-//   return (
-//     <div>
-//       <h1>Welcome to the Admin Panel</h1>
-//       <p>Manage events, users, and settings here.</p>
-
-//       <button onClick={() => { setIsFormVisible(!isFormVisible); setIsEditing(false); }} className="add-event-button">
-//         {isFormVisible ? "Cancel" : "Add Event (+)"}
-//       </button>
-
-//       {isFormVisible && (
-//         <form onSubmit={handleFormSubmit} className="event-form">
-//           <div>
-//             <label htmlFor="title">Event Title</label>
-//             <input
-//               type="text"
-//               id="title"
-//               name="title"
-//               value={eventData.title}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="description">Event Description</label>
-//             <textarea
-//               id="description"
-//               name="description"
-//               value={eventData.description}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="date">Event Date</label>
-//             <input
-//               type="date"
-//               id="date"
-//               name="date"
-//               value={eventData.date}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="time">Event Time</label>
-//             <input
-//               type="time"
-//               id="time"
-//               name="time"
-//               value={eventData.time}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <div>
-//             <label htmlFor="venue">Event Venue</label>
-//             <input
-//               type="text"
-//               id="venue"
-//               name="venue"
-//               value={eventData.venue}
-//               onChange={handleInputChange}
-//               required
-//             />
-//           </div>
-//           <button type="submit" className="add-event-submit-button">
-//             {isEditing ? "Update Event" : "Add Event"}
-//           </button>
-//         </form>
-//       )}
-
-//       <div className="events-list">
-//         {events.map((event) => (
-//           <div key={event.id} className="event-item">
-//             <h3>{event.title}</h3>
-//             <p><strong>Date:</strong> {event.date}</p>
-//             <p><strong>Time:</strong> {event.time}</p>
-//             <p><strong>Location:</strong> {event.venue}</p>
-//             <p>{event.description}</p>
-//             <button onClick={() => handleEdit(event)} className="edit-event-button">
-//               📝 Edit
-//             </button>
-//             <button onClick={() => handleDelete(event.id)} className="delete-event-button">
-//               🗑️ Delete
-//             </button>
-//             <button onClick={() => handleAttendance(event.title)} className="attendance-button">
-//               📋 Attendance
-//             </button>
-//           </div>
-//         ))}
-//       </div>
-//       {/* Attendance List */}
-//       {selectedEvent && (
-//         <div className="attendance-modal">
-//           <h2>Registered Students for {selectedEvent}</h2>
-//           {registeredStudents.length > 0 ? (
-//             <ul>
-//               {registeredStudents.map((student, index) => (
-//                 <li key={index}>{student.student_email}</li>
-//               ))}
-//             </ul>
-//           ) : (
-//             <p>No students registered for this event.</p>
-//           )}
-          
-
-//           <button onClick={() => setSelectedEvent(null)}>Close</button>
-//         </div>
-//       )}
-//     </div>
-//   );
-// };
-
-// export default AdminPanel;
-
-
-// // // import React, { useState, useEffect } from "react"; 
-
-// // // const AdminPanel = () => {
-// // //   const [isFormVisible, setIsFormVisible] = useState(false);
-// // //   const [eventData, setEventData] = useState({
-// // //     title: "",
-// // //     description: "",
-// // //     date: "",
-// // //     time: "",
-// // //     venue: "",
-// // //   });
-// // //   const [events, setEvents] = useState([]);
-
-// // //   // Fetch events from backend
-// // //   useEffect(() => {
-// // //     const fetchEvents = async () => {
-// // //       try {
-// // //         const response = await fetch("http://localhost:5000/events");
-// // //         const data = await response.json();
-// // //         if (data.events) {
-// // //           setEvents(data.events);
-// // //         }
-// // //       } catch (error) {
-// // //         console.error("Error fetching events:", error);
-// // //       }
-// // //     };
-
-// // //     fetchEvents();
-// // //   }, []);
-
-// // //   const handleInputChange = (e) => {
-// // //     const { name, value } = e.target;
-// // //     setEventData({
-// // //       ...eventData,
-// // //       [name]: value,
-// // //     });
-// // //   };
-
-// // //   const handleFormSubmit = async (e) => {
-// // //     e.preventDefault();
-// // //     console.log("Event Data Submitted: ", eventData);
-
-// // //     try {
-// // //       const response = await fetch("http://localhost:5000/addEvent", {
-// // //         method: "POST",
-// // //         headers: {
-// // //           "Content-Type": "application/json",
-// // //         },
-// // //         body: JSON.stringify(eventData),
-// // //       });
-
-// // //       const result = await response.json();
-
-// // //       if (response.ok) {
-// // //         console.log("Event added successfully:", result);
-// // //         setIsFormVisible(false); // Hide form after submission
-// // //         setEvents([...events, result.event]); // Update event list after adding a new event
-// // //       } else {
-// // //         console.error("Error adding event:", result.message);
-// // //       }
-// // //     } catch (error) {
-// // //       console.error("Error occurred during form submission:", error);
-// // //     }
-// // //   };
-
-// // //   // Delete Event function
-// // //   const handleDelete = async (eventId) => {
-// // //     try {
-// // //       const response = await fetch(`http://localhost:5000/deleteEvent/${eventId}`, {
-// // //         method: "DELETE",
-// // //       });
-
-// // //       const result = await response.json();
-
-// // //       if (response.ok) {
-// // //         // Remove the deleted event from the list
-// // //         setEvents(events.filter((event) => event.id !== eventId));
-// // //         console.log("Event deleted successfully:", result);
-// // //       } else {
-// // //         console.error("Error deleting event:", result.message);
-// // //       }
-// // //     } catch (error) {
-// // //       console.error("Error occurred during event deletion:", error);
-// // //     }
-// // //   };
-
-// // //   return (
-// // //     <div>
-// // //       <h1>Welcome to the Admin Panel</h1>
-// // //       <p>Manage events, users, and settings here.</p>
-
-// // //       <button onClick={() => setIsFormVisible(!isFormVisible)} className="add-event-button">
-// // //         {isFormVisible ? "Cancel" : "Add Event (+)"}
-// // //       </button>
-
-// // //       {isFormVisible && (
-// // //         <form onSubmit={handleFormSubmit} className="event-form">
-// // //           <div>
-// // //             <label htmlFor="title">Event Title</label>
-// // //             <input
-// // //               type="text"
-// // //               id="title"
-// // //               name="title"
-// // //               value={eventData.title}
-// // //               onChange={handleInputChange}
-// // //               required
-// // //             />
-// // //           </div>
-// // //           <div>
-// // //             <label htmlFor="description">Event Description</label>
-// // //             <textarea
-// // //               id="description"
-// // //               name="description"
-// // //               value={eventData.description}
-// // //               onChange={handleInputChange}
-// // //               required
-// // //             />
-// // //           </div>
-// // //           <div>
-// // //             <label htmlFor="date">Event Date</label>
-// // //             <input
-// // //               type="date"
-// // //               id="date"
-// // //               name="date"
-// // //               value={eventData.date}
-// // //               onChange={handleInputChange}
-// // //               required
-// // //             />
-// // //           </div>
-// // //           <div>
-// // //             <label htmlFor="time">Event Time</label>
-// // //             <input
-// // //               type="time"
-// // //               id="time"
-// // //               name="time"
-// // //               value={eventData.time}
-// // //               onChange={handleInputChange}
-// // //               required
-// // //             />
-// // //           </div>
-// // //           <div>
-// // //             <label htmlFor="venue">Event Venue</label>
-// // //             <input
-// // //               type="text"
-// // //               id="venue"
-// // //               name="venue"
-// // //               value={eventData.venue}
-// // //               onChange={handleInputChange}
-// // //               required
-// // //             />
-// // //           </div>
-// // //           <button type="submit" className="add-event-submit-button">
-// // //             Add Event
-// // //           </button>
-// // //         </form>
-// // //       )}
-
-// // //       <div className="events-list">
-// // //         {events.map((event) => (
-// // //           <div key={event.id} className="event-item">
-// // //             <h3>{event.title}</h3>
-// // //             <p><strong>Date:</strong> {event.date}</p>
-// // //             <p><strong>Time:</strong> {event.time}</p>
-// // //             <p><strong>Location:</strong> {event.venue}</p>
-// // //             <p>{event.description}</p>
-// // //             <button onClick={() => handleDelete(event.id)} className="delete-event-button">
-// // //               🗑️ Delete
-// // //             </button>
-// // //           </div>
-// // //         ))}
-// // //       </div>
-// // //     </div>
-// // //   );
-// // // };
-
-// // // export default AdminPanel;
-// import React, { useState, useEffect } from "react";
-
-// const AdminPanel = () => {
-//   const [events, setEvents] = useState([]);
-//   const [registeredStudents, setRegisteredStudents] = useState([]);
-//   const [selectedEvent, setSelectedEvent] = useState(null);
-
-//   useEffect(() => {
-//     const fetchEvents = async () => {
-//       try {
-//         const response = await fetch("http://localhost:5000/getEvents");
-//         const data = await response.json();
-//         if (data.events) {
-//           setEvents(data.events);
-//         }
-//       } catch (error) {
-//         console.error("Error fetching events:", error);
-//       }
-//     };
-
-//     fetchEvents();
-//   }, []);
-
-//   // 🟢 Function to fetch registered students
-//   const handleAttendance = async (eventTitle) => {
-//     try {
-//       const response = await fetch(`http://localhost:5000/getRegisteredStudents/${eventTitle}`);
-//       const data = await response.json();
-
-//       if (response.ok) {
-//         setSelectedEvent(eventTitle);
-//         setRegisteredStudents(data.registeredStudents);
-//       } else {
-//         console.error("Error fetching registered students:", data.message);
-//       }
-//     } catch (error) {
-//       console.error("Error fetching registered students:", error);
-//     }
-//   };
-
-//   return (
-//     <div>
-//       <h1>Admin Panel</h1>
-//       <p>Manage events and view attendance here.</p>
-
-//       <div className="events-list">
-//         {events.map((event) => (
-//           <div key={event.id} className="event-item">
-//             <h3>{event.title}</h3>
-//             <p><strong>Date:</strong> {event.date}</p>
-//             <p><strong>Time:</strong> {event.time}</p>
-//             <p><strong>Location:</strong> {event.venue}</p>
-//             <p>{event.description}</p>
-
-//             {/* Attendance Button */}
-//             <button onClick={() => handleAttendance(event.title)} className="attendance-button">
-//               📋 Attendance
-//             </button>
-//           </div>
-//         ))}
-//       </div>
-
-//       {/* Attendance List */}
-//       {selectedEvent && (
-//         <div className="attendance-modal">
-//           <h2>Registered Students for {selectedEvent}</h2>
-//           {registeredStudents.length > 0 ? (
-//             <ul>
-//               {registeredStudents.map((student, index) => (
-//                 <li key={index}>{student.student_email}</li>
-//               ))}
-//             </ul>
-//           ) : (
-//             <p>No students registered for this event.</p>
-//           )}
-//           <button onClick={() => setSelectedEvent(null)}>Close</button>
-//         </div>
-//       )}
-//     </div>
-//   );
-// };
-
-// export default AdminPanel;
-
-// import React, { useState, useEffect } from "react"; -------------------------------
-
-// const AdminPanel = () => {
-//   const [events, setEvents] = useState([]);
-//   const [registeredStudents, setRegisteredStudents] = useState([]);
-//   const [selectedEvent, setSelectedEvent] = useState(null);
-//   const [newEvent, setNewEvent] = useState({ title: "", description: "", date: "", time: "", venue: "" });
-//   const [attendance, setAttendance] = useState({});
-//   const [isModalOpen, setIsModalOpen] = useState(false);
-
-//   // Fetch events
-//   useEffect(() => {
-//     fetchEvents();
-//   }, []);
-
-//   const fetchEvents = async () => {
-//     try {
-//       const response = await fetch("http://localhost:5000/getEvents");
-//       const data = await response.json();
-//       if (data.events) {
-//         setEvents(data.events);
-//       }
-//     } catch (error) {
-//       console.error("Error fetching events:", error);
-//     }
-//   };
-
-//   // 🟢 Fetch Registered Students
-//   const handleAttendance = async (eventTitle) => {
-//     try {
-//       const response = await fetch(`http://localhost:5000/getRegisteredStudents/${eventTitle}`);
-//       const data = await response.json();
-//       if (response.ok) {
-//         setSelectedEvent(eventTitle);
-//         setRegisteredStudents(data.registeredStudents);
-//         setAttendance(
-//           data.registeredStudents.reduce((acc, student) => {
-//             acc[student.student_email] = false;
-//             return acc;
-//           }, {})
-//         );
-//         setIsModalOpen(true);
-//       }
-//     } catch (error) {
-//       console.error("Error fetching registered students:", error);
-//     }
-//   };
-
-//   // 🟢 Mark Attendance
-//   const markAttendance = async () => {
-//     try {
-//       await fetch("http://localhost:5000/markAttendance", {
-//         method: "POST",
-//         headers: { "Content-Type": "application/json" },
-//         body: JSON.stringify({ eventTitle: selectedEvent, attendance }),
-//       });
-//       alert("Attendance marked successfully!");
-//       setIsModalOpen(false);
-//     } catch (error) {
-//       console.error("Error marking attendance:", error);
-//     }
-//   };
-
-//   // 🟢 Create Event
-//   const createEvent = async (e) => {
-//     e.preventDefault();
-//     try {
-//       await fetch("http://localhost:5000/addEvent", {
-//         method: "POST",
-//         headers: { "Content-Type": "application/json" },
-//         body: JSON.stringify(newEvent),
-//       });
-//       fetchEvents();
-//       setNewEvent({ title: "", description: "", date: "", time: "", venue: "" });
-//     } catch (error) {
-//       console.error("Error adding event:", error);
-//     }
-//   };
-
-//   // 🟢 Delete Event
-//   const deleteEvent = async (id) => {
-//     try {
-//       await fetch(`http://localhost:5000/deleteEvent/${id}`, { method: "DELETE" });
-//       fetchEvents();
-//     } catch (error) {
-//       console.error("Error deleting event:", error);
-//     }
-//   };
-
-//   return (
-//     <div className="admin-panel">
-//       <h1>Admin Panel</h1>
-      
-//       {/* 🎯 Add Event Form */}
-//       <form onSubmit={createEvent} className="event-form">
-//         <input type="text" placeholder="Title" value={newEvent.title} onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })} required />
-//         <textarea placeholder="Description" value={newEvent.description} onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })} required />
-//         <input type="date" value={newEvent.date} onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })} required />
-//         <input type="time" value={newEvent.time} onChange={(e) => setNewEvent({ ...newEvent, time: e.target.value })} required />
-//         <input type="text" placeholder="Venue" value={newEvent.venue} onChange={(e) => setNewEvent({ ...newEvent, venue: e.target.value })} required />
-//         <button type="submit">Add Event</button>
-//       </form>
-
-//       {/* 🎯 Event List */}
-//       <div className="events-list">
-//         {events.map((event) => (
-//           <div key={event.id} className="event-card">
-//             <h3>{event.title}</h3>
-//             <p>{event.description}</p>
-//             <p><strong>Date:</strong> {event.date}</p>
-//             <p><strong>Time:</strong> {event.time}</p>
-//             <p><strong>Venue:</strong> {event.venue}</p>
-//             <button onClick={() => handleAttendance(event.title)}>📋 Mark Attendance</button>
-//             <button onClick={() => deleteEvent(event.id)} className="delete-button">🗑 Delete</button>
-//           </div>
-//         ))}
-//       </div>
-
-//       {/* 🎯 Attendance Modal */}
-//       {isModalOpen && (
-//         <div className="modal">
-//           <h2>Mark Attendance for {selectedEvent}</h2>
-//           <ul>
-//             {registeredStudents.map((student, index) => (
-//               <li key={index}>
-//                 <input type="checkbox" checked={attendance[student.student_email]} onChange={() => setAttendance({ ...attendance, [student.student_email]: !attendance[student.student_email] })} />
-//                 {student.student_email}
-//               </li>
-//             ))}
-//           </ul>
-//           <button onClick={markAttendance}>Submit Attendance</button>
-//           <button onClick={() => setIsModalOpen(false)}>Close</button>
-//         </div>
-//       )}
-//     </div>
-//   );
-// };
-
-// export default AdminPanel;
-
-
-
-// import React, { useState, useEffect } from "react";
-
-// const AdminPanel = () => {
-//   const [isFormVisible, setIsFormVisible] = useState(false);
-//   const [isEditing, setIsEditing] = useState(false);
-//   const [editEventId, setEditEventId] = useState(null);
-//   const [events, setEvents] = useState([]);
-//   const [eventData, setEventData] = useState({
-//     title: "",
-//     description: "",
-//     date: "",
-//     time: "",
-//     venue: "",
-//   });
-
-//   const [selectedEvent, setSelectedEvent] = useState(null);
-//   const [registeredStudents, setRegisteredStudents] = useState([]);
-//   const [attendance, setAttendance] = useState({});
-//   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
-
-//   // Fetch events from backend
-//   useEffect(() => {
-//     fetchEvents();
-//   }, []);
-
-//   const fetchEvents = async () => {
-//     try {
-//       const response = await fetch("http://localhost:5000/getEvents");
-//       const data = await response.json();
-//       if (data.events) {
-//         setEvents(data.events);
-//       }
-//     } catch (error) {
-//       console.error("Error fetching events:", error);
-//     }
-//   };
-
-//   const fetchRegisteredStudents = async (eventTitle) => {
-//     try {
-//       const response = await fetch(`http://localhost:5000/getRegisteredStudents/${eventTitle}`);
-//       const data = await response.json();
-//       if (data.students) {
-//         setRegisteredStudents(data.students);
-//         setAttendance(
-//           data.students.reduce((acc, student) => {
-//             acc[student.student_email] = false; // Default attendance is false
-//             return acc;
-//           }, {})
-//         );
-//       }
-//     } catch (error) {
-//       console.error("Error fetching registered students:", error);
-//     }
-//   };
-
-//   const handleAttendanceClick = async (event) => {
-//     setSelectedEvent(event);
-//     await fetchRegisteredStudents(event.title);
-//     setIsAttendanceModalOpen(true);
-//   };
-
-//   const handleCheckboxChange = (email) => {
-//     setAttendance((prevAttendance) => ({
-//       ...prevAttendance,
-//       [email]: !prevAttendance[email],
-//     }));
-//   };
-
-//   const submitAttendance = async () => {
-//     try {
-//       const response = await fetch("http://localhost:5000/submitAttendance", {
-//         method: "POST",
-//         headers: {
-//           "Content-Type": "application/json",
-//         },
-//         body: JSON.stringify({ eventTitle: selectedEvent.title, attendance }),
-//       });
-
-//       const result = await response.json();
-//       if (response.ok) {
-//         console.log("Attendance recorded successfully:", result);
-//         setIsAttendanceModalOpen(false);
-//       } else {
-//         console.error("Error recording attendance:", result.message);
-//       }
-//     } catch (error) {
-//       console.error("Error submitting attendance:", error);
-//     }
-//   };
-
-//   return (
-//     <div>
-//       <h1>Welcome to the Admin Panel</h1>
-//       <button onClick={() => { setIsFormVisible(!isFormVisible); setIsEditing(false); }}>
-//         {isFormVisible ? "Cancel" : "Add Event (+)"}
-//       </button>
-
-//       {isFormVisible && (
-//         <form>
-//           <input type="text" name="title" value={eventData.title} onChange={(e) => setEventData({ ...eventData, title: e.target.value })} placeholder="Event Title" required />
-//           <input type="text" name="description" value={eventData.description} onChange={(e) => setEventData({ ...eventData, description: e.target.value })} placeholder="Description" required />
-//           <input type="date" name="date" value={eventData.date} onChange={(e) => setEventData({ ...eventData, date: e.target.value })} required />
-//           <input type="time" name="time" value={eventData.time} onChange={(e) => setEventData({ ...eventData, time: e.target.value })} required />
-//           <input type="text" name="venue" value={eventData.venue} onChange={(e) => setEventData({ ...eventData, venue: e.target.value })} placeholder="Venue" required />
-//           <button type="submit">{isEditing ? "Update Event" : "Add Event"}</button>
-//         </form>
-//       )}
-
-//       <div>
-//         {events.map((event) => (
-//           <div key={event.id}>
-//             <h3>{event.title}</h3>
-//             <button onClick={() => handleAttendanceClick(event)}>📋 Mark Attendance</button>
-//           </div>
-//         ))}
-//       </div>
-
-//       {isAttendanceModalOpen && (
-//         <div className="modal">
-//           <h2>Attendance for {selectedEvent.title}</h2>
-//           <ul>
-//             {registeredStudents.map((student) => (
-//               <li key={student.student_email}>
-//                 <input
-//                   type="checkbox"
-//                   checked={attendance[student.student_email]}
-//                   onChange={() => handleCheckboxChange(student.student_email)}
-//                 />
-//                 {student.student_email}
-//               </li>
-//             ))}
-//           </ul>
-//           <button onClick={submitAttendance}>Submit Attendance</button>
-//           <button onClick={() => setIsAttendanceModalOpen(false)}>Close</button>
-//         </div>
-//       )}
-//     </div>
-//   );
-// };
-
-// export default AdminPanel;

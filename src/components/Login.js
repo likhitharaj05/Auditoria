@@ -277,7 +277,7 @@
 import React, { useState } from "react";
 import { useDispatch } from "react-redux";
 import { setUserEmail } from "./EmailSlice"; // Import setUserEmail
-import { setMessage } from "./AuthSlice";
+import { setMessage, login } from "./AuthSlice"; // Import login action
 import { useNavigate } from "react-router-dom";
 //import toast, {Toaster}from 'react-hot-toast';
 import { ToastContainer, toast } from 'react-toastify';
@@ -309,7 +309,11 @@ const Login = ({ switchToRegister }) => {
   
       if (data.message === "Login successful") {
         toast.success(data.message);  // Show success message
-  
+
+        // ✅ Store authentication state in Redux and localStorage
+        dispatch(login({ email: formData.email, role: "user" }));
+        dispatch(setUserEmail(formData.email)); // ✅ Store user email in Redux
+
         // Delay navigation after toast
         setTimeout(() => {
           navigate("/eventsList");
@@ -317,9 +321,8 @@ const Login = ({ switchToRegister }) => {
       } else {
         toast.error(data.message || "Login failed");
       }
-  
+
       dispatch(setMessage(data.message));  // Store message
-      dispatch(setUserEmail(formData.email)); // ✅ Store user email in Redux
   
     } catch (error) {
       toast.error("Server error, try again.");

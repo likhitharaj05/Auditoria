@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useDispatch } from "react-redux";
 import { setMessage } from "./AdminSlice"; // Make sure AuthSlice exists
+import { login } from "./AuthSlice"; // ✅ Import login from AuthSlice
 //import "../App.css";
 import { useNavigate } from "react-router-dom";
 import { ToastContainer, toast } from 'react-toastify';
@@ -62,6 +63,10 @@ const handleAdminLogin = async (e) => {
     }
 
     dispatch(setMessage(data.message)); // Store success message in Redux
+    
+    // ✅ Store admin authentication state in Redux and localStorage
+    dispatch(login({ email: formData.email, role: "admin" }));
+    
     toast.success("Login successful!"); // Show success toast
     
     // Navigate to the admin panel after login
